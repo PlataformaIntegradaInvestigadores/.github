@@ -1,6 +1,6 @@
 # Centinela
 
-Plataforma científica multi-servicio para investigadores: búsqueda de literatura académica (integrada con Scopus), análisis de redes de coautoría, consenso social sobre publicaciones, predicción de producción científica, búsqueda semántica asistida por LLM (RAG), analítica explicativa y predictiva de temas, gobernanza algorítmica y recomendación ética de equipos de investigación.
+Plataforma científica multi-servicio para investigadores: búsqueda de literatura académica (integrada con Scopus), análisis de redes de coautoría, consenso social sobre publicaciones, predicción de producción científica, búsqueda semántica asistida por LLM (RAG), analítica explicativa y predictiva de temas, gobernanza algorítmica, recomendación ética de equipos de investigación y moderación de discurso de odio con revisión humana.
 
 El sistema está dividido en varios repositorios independientes, cada uno con su propio ciclo de vida, historial y pipeline de CI/CD, orquestados como microservicios sobre una red Docker compartida.
 
@@ -82,9 +82,16 @@ flowchart TB
         direction TB
         ER["FastAPI + embeddings (MiniLM)"] --> ERFILE[("Embeddings y metadatos offline")]
     end
+
+    SO -->|"red interna"| HateSpeech
+
+    subgraph HateSpeech["hatespeech-service"]
+        direction TB
+        HS["FastAPI — clasificación + cola de revisión"] --> HSDB[(PostgreSQL)]
+    end
 ```
 
-Todos los backends comparten una red Docker externa y se resuelven entre sí por alias de servicio (nunca `localhost`). El frontend nunca habla directo con un backend — todo pasa por `gateway-service`, que centraliza el ruteo `/api/<servicio>/` y la validación de auth.
+Todos los backends comparten una red Docker externa y se resuelven entre sí por alias de servicio (nunca `localhost`). El frontend nunca habla directo con un backend — todo pasa por `gateway-service`, que centraliza el ruteo `/api/<servicio>/` y la validación de auth. La excepción es `hatespeech-service`: no tiene ruta en el gateway y solo lo llama `social-service` por la red interna, con una clave compartida.
 
 ## Repositorios
 
@@ -101,10 +108,11 @@ Todos los backends comparten una red Docker externa y se resuelven entre sí por
 | [`governance-service`](https://github.com/PlataformaIntegradaInvestigadores/governance-service) | Gobernanza algorítmica (Componente E de Centinela V3). Hoy expone health, estado y OpenAPI; las políticas están pendientes | FastAPI |
 | [`analytics-service`](https://github.com/PlataformaIntegradaInvestigadores/analytics-service) | Analítica explicativa y predictiva de temas: curaduría de datos, series temporales, pronósticos de referencia y evaluación | FastAPI + SQLite |
 | [`ethical-recommender-service`](https://github.com/PlataformaIntegradaInvestigadores/ethical-recommender-service) | Recomendación de colaboradores para completar un equipo, con re-ranking que cuida la equidad entre instituciones y autores de baja visibilidad | FastAPI + embeddings (MiniLM) |
+| [`hatespeech-service`](https://github.com/PlataformaIntegradaInvestigadores/hatespeech-service) *(privado)* | Moderación de discurso de odio en posts y comentarios: clasificación, ocultamiento con advertencia, reportes de usuarios y cola de revisión humana con auditoría | FastAPI + PostgreSQL + modelo QLoRA (Qwen2.5-3B) |
 
 ## Patrón de arquitectura
 
-Los 9 backends (Django y FastAPI) siguen el mismo esquema de capas — **Clean/Hexagonal Architecture** — para que moverse entre repos sea predecible:
+Los 10 backends (Django y FastAPI) siguen el mismo esquema de capas — **Clean/Hexagonal Architecture** — para que moverse entre repos sea predecible:
 
 ```
 <módulo>/
@@ -123,18 +131,26 @@ Los 9 backends (Django y FastAPI) siguen el mismo esquema de capas — **Clean/H
   tests/               # test_*.py (pytest / pytest-django)
 ```
 
-Los repos Django (`social-service`, `search-service`, `identity-service`) y los FastAPI (`search-bff-service`, `predictive-service`, `rag-service`, `governance-service`, `analytics-service`, `ethical-recommender-service`) mapean este mismo patrón a su forma idiomática. `predictive-service` es una variante más liviana (sin `use_cases/` explícito, servicio de un solo propósito).
+Los repos Django (`social-service`, `search-service`, `identity-service`) y los FastAPI (`search-bff-service`, `predictive-service`, `rag-service`, `governance-service`, `analytics-service`, `ethical-recommender-service`, `hatespeech-service`) mapean este mismo patrón a su forma idiomática. `predictive-service` es una variante más liviana (sin `use_cases/` explícito, servicio de un solo propósito).
 
 ## CI/CD
 
-Cada repo de servicio corre su propio pipeline en **GitHub Actions**:
+Todos los repos de aplicación (los 10 backends y `centinela-front`) usan la misma estructura en **GitHub Actions**, con los mismos jobs y nombres:
 
-1. **Control de calidad**: linters y tests unitarios (+ de integración donde aplica) con bases de datos reales en contenedores efímeros del job.
-2. **Gate de cobertura**: mínimo **90%**. El build falla si no se cumple.
-3. **Build de imagen Docker**.
-4. **Deploy automático a staging** al mergear a `develop`, con healthcheck y rollback automático si falla.
+| Job | Qué hace |
+|---|---|
+| Lint | `ruff` + `black` en los backends Python, `ng lint` en el frontend |
+| Tests unitarios | Tests sin dependencias externas |
+| Tests de integración | Tests marcados como integración, con bases de datos reales en contenedores efímeros del job (si el repo no tiene, el job lo indica y pasa) |
+| Cobertura (mínimo 90 %) | Suma la cobertura de ambos tipos de tests; el pipeline falla si no llega a 90 % |
+| Build imagen Docker | Valida `docker-compose` y construye la imagen, también en los PRs |
+| Deploy a servidor staging | Al mergear a `develop`: actualiza el código, reconstruye el contenedor y verifica el health check, con rollback automático si falla |
 
-Nota: `ethical-recommender-service` también despliega automáticamente, pero necesita en el servidor los artefactos offline (embeddings y CSV de autores), que no viajan en Git ni en la imagen.
+Al mergear a `main`, el mismo esquema despliega a producción.
+
+Notas:
+- `ethical-recommender-service` necesita en el servidor los artefactos offline (embeddings y CSV de autores), que no viajan en Git ni en la imagen.
+- `hatespeech-service` corre en staging con un clasificador de prueba, porque el servidor no tiene GPU; el modelo real se activa por servidor con `docker-compose.gpu.yml`.
 
 `main` se mantiene protegida y solo recibe cambios validados en `develop`.
 
