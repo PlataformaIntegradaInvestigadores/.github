@@ -108,7 +108,7 @@ Todos los backends comparten una red Docker externa y se resuelven entre sí por
 | [`governance-service`](https://github.com/PlataformaIntegradaInvestigadores/governance-service) | Gobernanza algorítmica (Componente E de Centinela V3). Hoy expone health, estado y OpenAPI; las políticas están pendientes | FastAPI |
 | [`analytics-service`](https://github.com/PlataformaIntegradaInvestigadores/analytics-service) | Analítica explicativa y predictiva de temas: curaduría de datos, series temporales, pronósticos de referencia y evaluación | FastAPI + SQLite |
 | [`ethical-recommender-service`](https://github.com/PlataformaIntegradaInvestigadores/ethical-recommender-service) | Recomendación de colaboradores para completar un equipo, con re-ranking que cuida la equidad entre instituciones y autores de baja visibilidad | FastAPI + embeddings (MiniLM) |
-| [`hatespeech-service`](https://github.com/PlataformaIntegradaInvestigadores/hatespeech-service) *(privado)* | Moderación de discurso de odio en posts y comentarios: clasificación, ocultamiento con advertencia, reportes de usuarios y cola de revisión humana con auditoría | FastAPI + PostgreSQL + modelo QLoRA (Qwen2.5-3B) |
+| [`hatespeech-service`](https://github.com/PlataformaIntegradaInvestigadores/hatespeech-service) | Moderación de discurso de odio en posts y comentarios: clasificación, ocultamiento con advertencia, reportes de usuarios y cola de revisión humana con auditoría | FastAPI + PostgreSQL + modelo QLoRA (Qwen2.5-3B) |
 
 ## Patrón de arquitectura
 
