@@ -70,8 +70,11 @@ flowchart TB
 
     subgraph Governance["governance-service"]
         direction TB
-        GV["FastAPI — gobernanza algorítmica"]
+        GV["FastAPI — políticas, revisión humana y auditoría"] --> GVDB[(PostgreSQL)]
     end
+    GV -.->|"Q&A"| SE
+    GV -.->|"respuestas RAG"| RG
+    GV -.->|"recomendaciones"| ER
 
     subgraph Analytics["analytics-service"]
         direction TB
@@ -93,6 +96,8 @@ flowchart TB
 
 Todos los backends comparten una red Docker externa y se resuelven entre sí por alias de servicio (nunca `localhost`). El frontend nunca habla directo con un backend — todo pasa por `gateway-service`, que centraliza el ruteo `/api/<servicio>/` y la validación de auth. La excepción es `hatespeech-service`: no tiene ruta en el gateway y solo lo llama `social-service` por la red interna, con una clave compartida.
 
+La generación de Q&A, las recomendaciones y las preguntas al RAG no van directo a su servicio: el gateway las dirige a `governance-service`, que evalúa la respuesta y la entrega, la retiene para revisión humana o la deniega.
+
 ## Repositorios
 
 | Repo | Rol | Stack |
@@ -105,7 +110,7 @@ Todos los backends comparten una red Docker externa y se resuelven entre sí por
 | [`search-bff-service`](https://github.com/PlataformaIntegradaInvestigadores/search-bff-service) | Fachada v2 estable sobre la API v1 de `search-service` | FastAPI |
 | [`predictive-service`](https://github.com/PlataformaIntegradaInvestigadores/predictive-service) | Predicción de producción científica por afiliación | FastAPI + LightGBM |
 | [`rag-service`](https://github.com/PlataformaIntegradaInvestigadores/rag-service) | Búsqueda semántica asistida por LLM sobre el corpus de Scopus | FastAPI + FAISS + Ollama (Gemma 3) |
-| [`governance-service`](https://github.com/PlataformaIntegradaInvestigadores/governance-service) | Gobernanza algorítmica (Componente E de Centinela V3). Hoy expone health, estado y OpenAPI; las políticas están pendientes | FastAPI |
+| [`governance-service`](https://github.com/PlataformaIntegradaInvestigadores/governance-service) | Gobernanza algorítmica (Componente E de Centinela V3): evalúa Q&A, RAG y recomendaciones contra políticas versionadas, retiene casos para revisión humana y audita cada decisión | FastAPI + PostgreSQL |
 | [`analytics-service`](https://github.com/PlataformaIntegradaInvestigadores/analytics-service) | Analítica explicativa y predictiva de temas: curaduría de datos, series temporales, pronósticos de referencia y evaluación | FastAPI + SQLite |
 | [`ethical-recommender-service`](https://github.com/PlataformaIntegradaInvestigadores/ethical-recommender-service) | Recomendación de colaboradores para completar un equipo, con re-ranking que cuida la equidad entre instituciones y autores de baja visibilidad | FastAPI + embeddings (MiniLM) |
 | [`hatespeech-service`](https://github.com/PlataformaIntegradaInvestigadores/hatespeech-service) | Moderación de discurso de odio en posts y comentarios: clasificación, ocultamiento con advertencia, reportes de usuarios y cola de revisión humana con auditoría | FastAPI + PostgreSQL + modelo QLoRA (Qwen2.5-3B) |
